@@ -1,9 +1,9 @@
 // ==UserScript==
-// @name         wnssedu 课程自动连播
-// @namespace    scut.wnssedu
-// @version      1.0.0
-// @description  看课任务列表自动切章节，视频页播完自动切下一小节（挂机真播，URL直跳）
-// @match        https://scut.wnssedu.com/*
+// @name         wnssedu 课程自动连播（多校）
+// @namespace    wnssedu.auto
+// @version      1.1.0
+// @description  看课任务列表自动切章节，视频页播完自动切下一小节（挂机真播，URL直跳；支持多校）
+// @match        https://*.wnssedu.com/*
 // @grant        none
 // @run-at       document-idle
 // ==/UserScript==
@@ -11,11 +11,32 @@
 (function () {
     'use strict';
 
-    var KEY = 'wnssedu_auto';
+    // ===== 学校配置 =====
+    // 同一套 wnssedu 平台，各校只是子域名 / 默认学习计划不同。
+    // 新增学校只需在此加一行，@match 已用通配符覆盖所有 *.wnssedu.com。
+    var SITES = {
+        'scut.wnssedu.com': { name: '华南理工大学', defaultPlanId: '4200000004' },
+        'hubu.wnssedu.com': { name: '湖北大学', defaultPlanId: '4200000004' }
+    };
+
+    var host = window.location.hostname;
+    var SITE = SITES[host] || null;
+
+    // 每个学校独立保存进度；旧版单校脚本的进度自动迁移到当前学校。
+    var KEY = 'wnssedu_auto_' + host;
+    var LEGACY_KEY = 'wnssedu_auto';
     var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
     var log = function () { var a = []; for (var i = 0; i < arguments.length; i++) a.push(arguments[i]); console.log.apply(console, ['[wnssedu]'].concat(a)); };
 
-    var getState = function () { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } };
+    var getState = function () {
+        try {
+            var s = JSON.parse(localStorage.getItem(KEY));
+            if (s) return s;
+            var old = JSON.parse(localStorage.getItem(LEGACY_KEY));
+            if (old) { localStorage.setItem(KEY, JSON.stringify(old)); return old; }
+            return {};
+        } catch (e) { return {}; }
+    };
     var setState = function (s) { localStorage.setItem(KEY, JSON.stringify(s)); };
 
     var isWatch = function () { return window.location.href.indexOf('/course/newcourse/watch.htm') !== -1; };
@@ -54,7 +75,7 @@
             'border-radius:10px;padding:10px 12px;font:13px/1.7 "Microsoft YaHei",sans-serif;' +
             'box-shadow:0 4px 18px rgba(0,0,0,.35);';
         box.innerHTML =
-            '<div style="font-weight:bold;margin-bottom:4px;">wnssedu 自动连播</div>' +
+            '<div style="font-weight:bold;margin-bottom:4px;">wnssedu 自动连播 · ' + (SITE ? SITE.name : host) + '</div>' +
             '<div id="wnssedu_status" style="opacity:.85;margin-bottom:8px;"></div>' +
             '<button id="wnssedu_start">开始</button> ' +
             '<button id="wnssedu_stop">停止</button> ' +
@@ -166,8 +187,8 @@
 
     function taskUrl() {
         var s = getState();
-        var lp = s.lPlanId || '4200000004';
-        return 'https://scut.wnssedu.com/student/prese/studytasklist.htm?lPlanId=' + lp;
+        var lp = s.lPlanId || (SITE && SITE.defaultPlanId) || '4200000004';
+        return 'https://' + host + '/student/prese/studytasklist.htm?lPlanId=' + lp;
     }
 
     // ===== 任务列表页 =====
@@ -233,7 +254,11 @@
     }
 
     // ===== 启动 =====
-    log('脚本已加载：' + window.location.pathname);
+    log('脚本已加载：' + host + window.location.pathname);
+    if (!SITE) {
+        log('暂不支持当前站点：' + host + '，请参考 README「如何新增学校」添加配置');
+        return;
+    }
     buildUI();
     if (getState().running) start();
 })();
